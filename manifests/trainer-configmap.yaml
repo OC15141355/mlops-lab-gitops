@@ -1,0 +1,80 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trainer-scripts
+data:
+  train.py: |
+    import json, os, time, random, math
+
+    out_dir = os.environ.get("MODEL_DIR", "/models")
+    os.makedirs(out_dir, exist_ok=True)
+
+    # ----- 1) Create synthetic training data -----
+    # True underlying function (unknown to the "learner")
+    true_m = 2.0
+    true_b = -1.0
+
+    random.seed(int(time.time()))  # different each run
+    n = 200
+
+    xs = [random.uniform(-5, 5) for _ in range(n)]
+    ys = [true_m * x + true_b + random.gauss(0, 0.5) for x in xs]  # noisy line
+
+    # ----- 2) Fit linear regression (least squares) -----
+    x_mean = sum(xs) / n
+    y_mean = sum(ys) / n
+
+    num = sum((x - x_mean) * (y - y_mean) for x, y in zip(xs, ys))
+    den = sum((x - x_mean) ** 2 for x in xs) or 1e-9
+
+    m = num / den
+    b = y_mean - m * x_mean
+
+    # ----- 3) Evaluate metrics -----
+    preds = [m * x + b for x in xs]
+    mse = sum((y - p) ** 2 for y, p in zip(ys, preds)) / n
+
+    # R^2
+    ss_tot = sum((y - y_mean) ** 2 for y in ys) or 1e-9
+    ss_res = sum((y - p) ** 2 for y, p in zip(ys, preds))
+    r2 = 1 - (ss_res / ss_tot)
+
+    trained_at = int(time.time())
+    run_id = str(trained_at)
+
+    # ----- 4) Write versioned artifacts -----
+    version_dir = os.path.join(out_dir, "versions", run_id)
+    os.makedirs(version_dir, exist_ok=True)
+
+    model = {
+      "type": "linear",
+      "m": round(m, 4),
+      "b": round(b, 4),
+      "trained_at_unix": trained_at
+    }
+    metrics = {
+      "mse": round(mse, 6),
+      "r2": round(r2, 6),
+      "n": n
+    }
+
+    def atomic_write_json(path, obj):
+      tmp = path + ".tmp"
+      with open(tmp, "w") as f:
+        json.dump(obj, f)
+      os.replace(tmp, path)
+
+    atomic_write_json(os.path.join(version_dir, "model.json"), model)
+    atomic_write_json(os.path.join(version_dir, "metrics.json"), metrics)
+
+    # ----- 5) Update "latest" pointers atomically -----
+    # (simple "registry" pattern)
+    atomic_write_json(os.path.join(out_dir, "model.json"), model)
+    atomic_write_json(os.path.join(out_dir, "metrics.json"), metrics)
+
+    tmp_ver = os.path.join(out_dir, "version.txt.tmp")
+    with open(tmp_ver, "w") as f:
+      f.write(run_id + "\n")
+    os.replace(tmp_ver, os.path.join(out_dir, "version.txt"))
+
+    print(f"Trained model run_id={run_id} m={model['m']} b={model['b']} metrics={metrics}")

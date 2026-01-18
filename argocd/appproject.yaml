@@ -1,0 +1,16 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: mlops-lab
+  namespace: argocd
+spec:
+  description: "Restrict deployments to mlops-lab namespace."
+  sourceRepos:
+    - "https://github.com/<YOUR_GITHUB_USER>/mlops-lab-gitops.git"
+  destinations:
+    - namespace: mlops-lab
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

@@ -1,0 +1,112 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inference-scripts
+data:
+  server.py: |
+    import json, os
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from urllib.parse import urlparse, parse_qs
+
+    MODEL_PATH   = os.environ.get("MODEL_PATH", "/models/model.json")
+    METRICS_PATH = os.environ.get("METRICS_PATH", "/models/metrics.json")
+    VERSION_PATH = os.environ.get("VERSION_PATH", "/models/version.txt")
+
+    def load_json(path):
+      with open(path, "r") as f:
+        return json.load(f)
+
+    def load_text(path, default=""):
+      try:
+        with open(path, "r") as f:
+          return f.read().strip()
+      except FileNotFoundError:
+        return default
+
+    class Handler(BaseHTTPRequestHandler):
+      def _send(self, code, body, content_type="application/json"):
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.end_headers()
+        self.wfile.write(body.encode("utf-8"))
+
+      def do_GET(self):
+        path = urlparse(self.path).path
+
+        # --- Health ---
+        if path == "/healthz":
+          if os.path.exists(MODEL_PATH):
+            # Optionally report whether metrics/version are present too
+            body = json.dumps({
+              "ok": True,
+              "model_present": True,
+              "metrics_present": os.path.exists(METRICS_PATH),
+              "version_present": os.path.exists(VERSION_PATH),
+            })
+            self._send(200, body)
+          else:
+            self._send(503, json.dumps({"ok": False, "reason": "model not found"}))
+          return
+
+        # --- Show current model + version ---
+        if path == "/model":
+          if not os.path.exists(MODEL_PATH):
+            self._send(503, json.dumps({"error": "model not found"}))
+            return
+          model = load_json(MODEL_PATH)
+          version = load_text(VERSION_PATH, default="")
+          self._send(200, json.dumps({"version": version, "model": model}))
+          return
+
+        # --- Show latest training metrics ---
+        if path == "/metrics":
+          if not os.path.exists(METRICS_PATH):
+            self._send(503, json.dumps({"error": "metrics not found"}))
+            return
+          metrics = load_json(METRICS_PATH)
+          version = load_text(VERSION_PATH, default="")
+          self._send(200, json.dumps({"version": version, "metrics": metrics}))
+          return
+
+        # --- Predict ---
+        if path == "/predict":
+          if not os.path.exists(MODEL_PATH):
+            self._send(503, json.dumps({"error": "model not found"}))
+            return
+          qs = parse_qs(urlparse(self.path).query)
+          try:
+            x = float(qs.get("x", ["0"])[0])
+          except ValueError:
+            self._send(400, json.dumps({"error": "x must be a number"}))
+            return
+
+          model = load_json(MODEL_PATH)
+          y = float(model["m"]) * x + float(model["b"])
+
+          # Include version + metrics if available (nice for debugging)
+          version = load_text(VERSION_PATH, default="")
+          metrics = load_json(METRICS_PATH) if os.path.exists(METRICS_PATH) else None
+
+          self._send(200, json.dumps({
+            "x": x,
+            "y": y,
+            "version": version,
+            "model": model,
+            "metrics": metrics,
+          }))
+          return
+
+        self._send(404, json.dumps({"error": "not found"}))
+
+    def main():
+      # Only block on model.json (metrics/version can arrive later)
+      while not os.path.exists(MODEL_PATH):
+        print(f"Waiting for {MODEL_PATH} ...")
+        import time; time.sleep(2)
+
+      port = int(os.environ.get("PORT", "8080"))
+      print(f"Serving on 0.0.0.0:{port}, model={MODEL_PATH}")
+      HTTPServer(("0.0.0.0", port), Handler).serve_forever()
+
+    if __name__ == "__main__":
+      main()

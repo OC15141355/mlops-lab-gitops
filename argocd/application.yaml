@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mlops-lab
+  namespace: argocd
+spec:
+  project: mlops-lab
+  source:
+    repoURL: "https://github.com/<YOUR_GITHUB_USER>/mlops-lab-gitops.git"
+    targetRevision: main
+    path: manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: mlops-lab
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - Prune=false
