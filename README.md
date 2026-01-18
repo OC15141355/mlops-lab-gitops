@@ -30,23 +30,3 @@ labels/selectors, scheduling + storage topology, PVC binding behavior and GitOps
   - `/models/versions/<run-id>/metrics.json`
 
 Artifacts are written **atomically** (`*.tmp` → rename) to avoid partial reads during serving.
-
----
-
-## Repo layout
-
-This repo is intentionally minimal:
-.
-├── manifests/ 
-│ ├── kustomization.yaml
-│ ├── pvc.yaml
-│ ├── trainer-configmap.yaml
-│ ├── trainer-cronjob.yaml
-│ ├── inference-configmap.yaml
-│ ├── inference-deployment.yaml
-│ ├── service.yaml
-│ └── ingress.yaml
-├── argocd/ 
-│ ├── appproject.yaml
-│ └── application.yaml
-└── README.md
